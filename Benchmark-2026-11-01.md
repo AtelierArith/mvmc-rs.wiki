@@ -4,13 +4,14 @@
 
 ## CPU：Lanczos PhysCal
 
-6 サイト Hubbard 鎖の固定パラメータ PhysCal を対象とする。従来の `phys_lanczos`（Lanczos モード 1）と、スピン保存 `InterAll` を追加したモード 1・2 を計測する。各試行は `NVMCSample=20000`、`NDataQtySmp=20`、乱数 seed 1。実装ごとに計算スレッドを 1・4・8 とし、BLAS は 1 スレッドに固定する。ウォームアップ 1 回、計測 3 回。Rust／C は交互に計測し、Julia は同じ入力を別途実行する。各言語のタイマーの範囲は結果とともに示す。
+6 サイト Hubbard 鎖の固定パラメータ PhysCal を対象とする。従来の `phys_lanczos`（Lanczos モード 1）と、スピン保存 `InterAll` を追加したモード 1・2 を計測する。各試行は `NVMCSample=20000`、`NDataQtySmp=20`、乱数 seed 1。実装ごとに計算スレッドを 1・4・8・16 とし、BLAS は 1 スレッドに固定する。ウォームアップ 1 回、計測 3 回。Rust／C は交互に計測し、Julia は同じ入力を別途実行する。各言語のタイマーの範囲は結果とともに示す。
 
 | 計算スレッド | C | Julia | Rust | 状態 |
 |---:|---:|---:|---:|---|
 | 1 | 計測中 | 待機中 | 計測中 | 3 入力を順次実行 |
 | 4 | 待機中 | 待機中 | 待機中 |  |
 | 8 | 待機中 | 待機中 | 待機中 |  |
+| 16 | 待機中 | 待機中 | 待機中 |  |
 
 設定スレッド数と、実際に各カーネルが並列実行されたかは区別する。小さな問題では実装の閾値により直列で実行される場合がある。
 
@@ -110,7 +111,7 @@ sys.argv = ['bench_cpu_round.py', '--c-dir', '/tmp/mvmc-576-c-reference',
             '--tag', 'main-5f5a490e', '--out', str(results / 'rust-c.csv')]
 bench.main()
 PY
-for n in 1 4 8; do
+for n in 1 4 8 16; do
   MVMC_BENCH_THREADS=$n MVMC_RS_SR_BACKEND=c-order MVMC_RS_MEASURE_PF_BACKEND=c-order \
     OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 BLIS_NUM_THREADS=1 \
     uv run --no-project python /tmp/mvmc-576-benchmark.py
@@ -152,7 +153,7 @@ for rep in 0:3
     flush(stdout)
 end
 JULIA
-for n in 1 4 8; do
+for n in 1 4 8 16; do
   for name in phys_lanczos phys_interall_lanczos1 phys_interall_lanczos2; do
     out="$RESULTS/${n}threads/outputs/$name"
     mkdir -p "$out"
