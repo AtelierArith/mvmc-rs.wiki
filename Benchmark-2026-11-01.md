@@ -252,3 +252,5 @@ for n in 1 4 8 16; do
     target/bench/lanczos-interall-20261101/gpu-input "$out"
 done
 ```
+
+16 スレッド指定の従来 Lanczos 入力では、C プロセスの実行中に約 1,594% の CPU 使用率、Rust の実行中に約 100% を観測した。いずれも `ps` の一時点の観測であり、全区間の平均やすべてのカーネルの並列性を表すものではない。
