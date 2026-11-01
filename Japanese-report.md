@@ -1,34 +1,37 @@
-ここに議事録を書きます
-## mvmc-rs の現状（2026-11-01）
+# mvmc-rs の現状
 
-対象は main の `af6aa25c68e821e4771b9db16580a4706787941a` と、この時点の公開 issue。CPU では mVMC の主要な計算を実行でき、C・Julia との参照比較も進んでいる。C の全機能を網羅した状態ではなく、GPU は経路ごとに対応範囲が異なる。
+調査日：2026-11-01。対象：main の `5f5a490e3f4a4b77149b147f684ed2bbae252d77`。CPU の数値仕様は mVMC C 1.3.0 を正とし、Julia-mVMC は補助参照とする。GPU 常駐 Opt は Julia GPU を数値・乱数の参照とする。対応の記載は以下の入力条件に限り、すべてのモデルや組み合わせでの同一性を意味しない。
 
-### できていること
+## できていること
 
-| 領域 | 現状 |
+| 分野 | 現状 |
 |---|---|
-| 入力・実行 | Expert mode 入力から CLI を実行できる。Standard mode は StdFace 入力から Expert ファイルを生成して実行できる。 |
-| 変分最適化 | サンプリングと SR 最適化に対応。直接法と SR-CG、実数・複素数・FSZ の経路がある。 |
-| 物理量計算 | 最適化済みパラメータを使う PhysCal、エネルギーや Green 関数などの出力に対応。 |
-| Lanczos 補正 | `NLanczosMode=1,2` に対応。ただし下記の組み合わせに制限がある。 |
-| 並列実行 | シリアル、MPI、`NSplitSize` を使うグループ実行に対応。一部の組み合わせは拒否される。 |
-| 数値基盤 | SFMT 乱数、Pfaffian・逆行列、BLAS/LAPACK を使った計算経路がある。 |
-| GPU 最適化 | 限定されたモデルで walker、サンプリング、観測量、直接 SR を GPU 上に保持する専用 Opt 経路がある。 |
-| 検証・計測 | C／Julia の参照値、乱数や中間状態との比較、および Opt・PhysCal・MPI・GPU のベンチマークツールがある。 |
+| 入力と実行 | Expert mode の入力を CLI で実行できる。Standard mode は StdFace 入力から Expert ファイルを生成して実行できる。 |
+| 変分最適化 | 実数・複素数・FSZ の計算経路、直接 SR と SR-CG がある。Gutzwiller、Jastrow、DH、RBM、並進・スピン射影にも対応経路がある。 |
+| PhysCal | 固定パラメータでエネルギー、1 体・2 体 Green 関数などを計算できる。 |
+| Lanczos | `NLanczosMode=1,2` でエネルギー補正、モード 2 では Green 関数も出力できる。通常軌道のスピン保存 `InterAll` を含むハミルトニアンにも対応する。詳細と制約は下記を参照。 |
+| 並列実行 | シリアル、MPI、`NSplitSize` を使ったグループ実行をサポートする。 |
+| 数値基盤 | SFMT、Pfaffian・逆行列、および BLAS/LAPACK を使う計算経路がある。 |
+| GPU | 限定モデルを対象に、walker、サンプリング、観測量と直接 SR をデバイスに保持する GPU 常駐 Opt 経路がある。 |
 
-README には Heisenberg 鎖の real／complex／FSZ と Hubbard 鎖の計4例について、C との10ステップ比較と Julia との50ステップ比較が記録されている。これはその例と条件に対する検証であり、全入力・全モデルの検証完了を意味しない。詳細は [README](https://github.com/AtelierArith/mvmc-rs/blob/main/README.md) と[ユーザーマニュアル](https://github.com/AtelierArith/mvmc-rs/blob/main/docs/manual/README.md)を参照。
+詳細は [README](https://github.com/AtelierArith/mvmc-rs/blob/main/README.md) と[日本語マニュアル](https://github.com/AtelierArith/mvmc-rs/blob/main/docs/manual/ja/README.md)を参照。入力の可否は[対応表](https://github.com/AtelierArith/mvmc-rs/blob/main/docs/manual/ja/07-input-files.md)を参照。
 
-### できていないこと・制限
+## できていないこと・制限
 
-- **CPU の入力・計算上の制限**：BackFlow と SpinJastrow は拒否される。Lanczos と FSZ／general 軌道、`InterAll`、スピンを変える `Trans` との組み合わせも拒否される。C 自体が拒否する場合や未定義の組み合わせも含め、残る制限を [#576](https://github.com/AtelierArith/mvmc-rs/issues/576)、[#577](https://github.com/AtelierArith/mvmc-rs/issues/577) で整理する。
-- **グループ実行と SR-CG**：`NSplitSize > 1` の最適化で SR-CG を使う組み合わせは、C のストレージ挙動が未定義として拒否される。[#577](https://github.com/AtelierArith/mvmc-rs/issues/577)
-- **GPU Opt の対象モデル**：GPU 常駐 Opt は実数・通常軌道・直接 SR に限定される。複素数／general／FSZ 軌道、RBM、DH、局在スピン、CG、MPI などへの拡張は未完了。[#572](https://github.com/AtelierArith/mvmc-rs/issues/572)
+- **Lanczos**：FSZ／general 軌道とスピンを変える `Trans` は拒否する。C の通常 Lanczos 経路はスピン反転 `Trans` の生成側スピンを無視するため、指定された演算子の計算には使えない。[C ソース調査](https://github.com/AtelierArith/mvmc-rs/blob/main/docs/reference/c-to-julia/verification/issue-576-lanczos-interall.md)
+- **CPU 入力と SR**：BackFlow と SpinJastrow は拒否する。`NSplitSize > 1` の最適化で SR-CG を使う組み合わせは、C が未初期化の保存領域を読み得るため拒否する。`NSRCG >= 2` は `NStore != 0` で使用でき、`NStore = 0` は C のストレージ挙動が未定義のため拒否する。[調査](https://github.com/AtelierArith/mvmc-rs/blob/main/docs/reference/c-to-julia/verification/issue-577-cpu-restrictions.md)
+- **GPU Opt の対象モデル**：GPU 常駐 Opt は実数・通常軌道・直接 SR の限定されたモデルに対応する。複素数／general／FSZ 軌道、RBM、DH、CG、MPI などへの拡張は未完了。[#572](https://github.com/AtelierArith/mvmc-rs/issues/572)
 - **GPU の特異 QP セクター**：cofactor 等による回復処理は未実装で、失敗として扱う。[#573](https://github.com/AtelierArith/mvmc-rs/issues/573)
-- **GPU PhysCal と統合ステージ経路**：専用 GPU 常駐 Opt とは別に、既存の統合ステージ経路における Opt／PhysCal 全体の GPU 常駐化と本番相当条件での検証は未完了。[#519](https://github.com/AtelierArith/mvmc-rs/issues/519)、[#518](https://github.com/AtelierArith/mvmc-rs/issues/518)、[#517](https://github.com/AtelierArith/mvmc-rs/issues/517)
-- **性能・基盤**：MPI の C／Julia／Rust 比較、PhysCal の性能調整、tenferro Engine API への移行が残る。大量の Opt walker スレッド同時実行時の OpenBLAS abort も調査対象。[#495](https://github.com/AtelierArith/mvmc-rs/issues/495)、[#497](https://github.com/AtelierArith/mvmc-rs/issues/497)、[#553](https://github.com/AtelierArith/mvmc-rs/issues/553)、[#574](https://github.com/AtelierArith/mvmc-rs/issues/574)
+- **GPU PhysCal と統合ステージ**：専用の GPU 常駐 Opt とは別に、既存の統合ステージ経路における Opt／PhysCal 全体の GPU 常駐化と本番相当条件での検証は未完了。[#517](https://github.com/AtelierArith/mvmc-rs/issues/517)、[#518](https://github.com/AtelierArith/mvmc-rs/issues/518)、[#519](https://github.com/AtelierArith/mvmc-rs/issues/519)
+- **性能・基盤**：MPI の C／Julia／Rust 比較、PhysCal の性能調整、tenferro Engine API 移行などが残る。大量の Opt walker スレッドでの OpenBLAS abort も調査対象。[#495](https://github.com/AtelierArith/mvmc-rs/issues/495)、[#497](https://github.com/AtelierArith/mvmc-rs/issues/497)、[#553](https://github.com/AtelierArith/mvmc-rs/issues/553)、[#574](https://github.com/AtelierArith/mvmc-rs/issues/574)
 
-**資料の注意**：マニュアルの対応表には現行コードより古い記述がある。PhysCal が BackFlow を黙認するという記述は #366 で修正済みで、現在は両実行経路で未対応 section を検査する。また `NSRCG >= 2` の一律拒否は #345 で変更され、`NStore=0` の C 未定義の組み合わせが拒否される。関連する記述の棚卸しは [#575](https://github.com/AtelierArith/mvmc-rs/issues/575) で追跡する。
+## 最近の変更と検証
 
-CPU の数値仕様は C を正とし、Julia を補助参照とする。GPU Opt は Julia GPU を数値・乱数の参照として認めている。実装間の浮動小数点値は根拠のある許容誤差で比較し、乱数の初期化や同一制御経路での消費順は別途検証する。README 冒頭の「full bit-parity」という表現は現行の比較方針とは一致しない。
+- マニュアルの PhysCal 入力、SR ストレージ条件とグループ Lanczos に関する古い記述を更新した。[#575](https://github.com/AtelierArith/mvmc-rs/issues/575)
+- BackFlow、SpinJastrow とグループ SR-CG の C 実装を調査し、制限を文書化した。[#577](https://github.com/AtelierArith/mvmc-rs/issues/577)
+- Lanczos でスピン保存 `InterAll` を追加し、PhysCal の入力検証を共通化した。[#576](https://github.com/AtelierArith/mvmc-rs/issues/576)
+- Linux x86_64 でワークスペースの通常対象 1,614 テストが通過。別途、実数・複素数・実数 nodal のモード 1／2 の 6 ケースで、未変更 C の出力との照合と、保存配置・乱数消費数・SFMT 状態の厳密比較に成功した。参照データ、対象条件、誤差境界は[フィクスチャの説明](https://github.com/AtelierArith/mvmc-rs/blob/main/tests/fixtures/native_c_lanczos_576/README.md)に記録している。
 
-この整理は既存の記録とコードの確認に基づき、作成時にテストを再実行していない。
+この比較は上記ケースの結果であり、すべての入力や将来のプラットフォームでの一致を保証するものではない。浮動小数点値は根拠のある許容誤差で比較し、同じ制御経路の乱数初期化・消費順は別に検証する。
+
+#580 の Linux 全構成と macOS 通常構成の CI は通過済み。macOS MPI／SIMD 構成の CI は、この報告時点では実行中である。
