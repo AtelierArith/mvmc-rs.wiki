@@ -59,7 +59,7 @@ Linux x86_64 の開発環境、Julia 1.13.1、`uv`、Docker とリポジトリ�
 
 ```bash
 cargo build --release -p mvmc-cli
-IMAGE=vsc-mvmc-rs-741feed754ed4827a429135e5fcc0e7623f1f847d228698b066da094a8819e32-uid:latest
+export IMAGE=vsc-mvmc-rs-741feed754ed4827a429135e5fcc0e7623f1f847d228698b066da094a8819e32-uid:latest
 docker run --rm --entrypoint bash -v "$PWD:/workspace/mvmc-rs" -v /tmp:/host-tmp \
   -w /workspace/mvmc-rs "$IMAGE" -lc \
   'test ! -e /host-tmp/mvmc-576-c-reference && bash c_toolbox/physcal_native/build.sh /host-tmp/mvmc-576-c-reference'
@@ -112,7 +112,7 @@ def run_c(c_dir, image, dest, flags, para, workers):
 
 bench.run_rust, bench.run_c = run_rust, run_c
 sys.argv = ['bench_cpu_round.py', '--c-dir', '/tmp/mvmc-576-c-reference',
-            '--reps', '3', '--inner', str(threads),
+            '--image', os.environ['IMAGE'], '--reps', '3', '--inner', str(threads),
             '--workloads', 'phys_lanczos,phys_interall_lanczos1,phys_interall_lanczos2',
             '--tag', 'main-5f5a490e', '--out', str(results / 'rust-c.csv')]
 bench.main()
@@ -221,7 +221,7 @@ def run_rust(binary,dest,flags,para,inner,env):
 def run_c(c_dir,image,dest,flags,para,workers):
     value=c0(c_dir,image,dest,flags,para,workers);save('c',dest);return value
 b.run_rust,b.run_c=run_rust,run_c
-sys.argv=['bench_cpu_round.py','--c-dir','/tmp/mvmc-576-c-reference','--reps','3','--inner',str(threads),'--workloads','common_hubbard_l128','--tag','main-5f5a490e','--out',str(results/'rust-c.csv')]
+sys.argv=['bench_cpu_round.py','--c-dir','/tmp/mvmc-576-c-reference','--image',os.environ['IMAGE'],'--reps','3','--inner',str(threads),'--workloads','common_hubbard_l128','--tag','main-5f5a490e','--out',str(results/'rust-c.csv')]
 b.main()
 PY
 cat > target/bench/lanczos-interall-20261101/common_opt.jl <<'JL'
