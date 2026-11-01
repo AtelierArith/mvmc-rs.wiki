@@ -1,6 +1,6 @@
 # L=128 PhysCal 固定パラメータ（2026-11-02）
 
-CPU・GPU 共通ベンチマークで使用した `zqp_opt.dat` の gzip + base64。展開後 SHA-256: `9130219b4af78438bee2f30171833e7a8f86a01ff11e23276af439652230fd90`。生成方法と利用方法は [ベンチマーク](Benchmark-PhysCal-L128-2026-11-02)を参照。
+CPU・GPU 共通ベンチマークで使用した `zqp_opt.dat` の gzip + base64。展開後 SHA-256: `9130219b4af78438bee2f30171833e7a8f86a01ff11e23276af439652230fd90`。生成方法と利用方法は [ベンチマーク](Benchmark-2026-11-01#physcal-l128-20261102)を参照。
 
 ```base64
 H4sIAAAAAAAAA42dWbLmNpak33sVem/Tb5iHBWn/W2j/nAQYZm0ZgKpKmaXQ5SUxnNHdzz/xF0eI
