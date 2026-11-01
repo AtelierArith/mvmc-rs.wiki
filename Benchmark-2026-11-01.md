@@ -43,3 +43,125 @@ uv run --no-project python benchmark/host_gpu_comparison/results/L128-opt-faster
 ```
 
 過去の同条件記録：[L128 GPU Opt 比較](https://github.com/AtelierArith/mvmc-rs/blob/main/benchmark/host_gpu_comparison/results/L128-opt-faster-20261013/README.md)。
+
+## CPU ベンチマークの再現方法
+
+Linux x86_64 の開発環境、Julia 1.13.1、`uv`、Docker とリポジトリの Dev Container イメージが必要。参考： [開発コンテナ](https://github.com/AtelierArith/mvmc-rs/blob/main/docs/DEV_CONTAINER.md)、[従来の CPU 計測](https://github.com/AtelierArith/mvmc-rs/blob/main/benchmark/cpu_round/README.md)。計測対象と同一の commit を checkout し、他のビルドや計測を同時実行しない。以下の `/tmp` と `target/bench` は新しい出力先を使うこと。
+
+まず Rust release と、変更していない C を用意する。`IMAGE` は手元の mvmc-rs Dev Container イメージ名に合わせる。
+
+```bash
+cargo build --release -p mvmc-cli
+IMAGE=vsc-mvmc-rs-741feed754ed4827a429135e5fcc0e7623f1f847d228698b066da094a8819e32-uid:latest
+docker run --rm --entrypoint bash -v "$PWD:/workspace/mvmc-rs" -v /tmp:/host-tmp \
+  -w /workspace/mvmc-rs "$IMAGE" -lc \
+  'test ! -e /host-tmp/mvmc-576-c-reference && bash c_toolbox/physcal_native/build.sh /host-tmp/mvmc-576-c-reference'
+mkdir -p /tmp/claude-1000 target/bench/lanczos-interall-20261101
+```
+
+C と Rust は既存 `scripts/bench_cpu_round.py` のランナーを使い、下の追加ドライバーで `InterAll` の 2 入力と出力保存を加える。各試行の wall time、C 互換タイマー、前後のホスト load を記録する。GPU の計測や他の CPU 計測と重ねない。
+
+```bash
+cat > /tmp/mvmc-576-benchmark.py <<'PY'
+from pathlib import Path
+import os
+import sys
+import shutil
+
+sys.path.insert(0, str(Path.cwd() / 'scripts'))
+import bench_cpu_round as bench
+
+base = Path.cwd() / 'tests/fixtures/native_c_lanczos_576'
+threads = int(os.environ['MVMC_BENCH_THREADS'])
+results = Path.cwd() / 'target/bench/lanczos-interall-20261101' / f'{threads}threads'
+results.mkdir(parents=True, exist_ok=True)
+for mode in (1, 2):
+    bench.WORKLOADS[f'phys_interall_lanczos{mode}'] = (
+        base / f'interall_real{mode}' / 'inputs',
+        bench.phys({'NVMCSample': '20000', 'NDataQtySmp': '20'}),
+        [], '../zqp_opt.dat')
+
+rust_original, c_original = bench.run_rust, bench.run_c
+counts = {}
+def save_outputs(kind, destination):
+    key = (destination.name, kind)
+    counts[key] = counts.get(key, 0) + 1
+    outputs = sorted((destination / 'output').glob('zvo_ls_qqqq_*.dat'))
+    if len(outputs) != 20 or any(not p.read_text().strip() for p in outputs):
+        raise RuntimeError(f'{kind} {destination.name}: incomplete Lanczos outputs')
+    out = results / 'outputs' / destination.name / f'{kind}-{counts[key] - 1}'
+    out.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(destination / 'output', out)
+
+def run_rust(binary, dest, flags, para, inner, env):
+    result = rust_original(binary, dest, flags, para, inner, env)
+    save_outputs('rust', dest)
+    return result
+
+def run_c(c_dir, image, dest, flags, para, workers):
+    result = c_original(c_dir, image, dest, flags, para, workers)
+    save_outputs('c', dest)
+    return result
+
+bench.run_rust, bench.run_c = run_rust, run_c
+sys.argv = ['bench_cpu_round.py', '--c-dir', '/tmp/mvmc-576-c-reference',
+            '--reps', '3', '--inner', str(threads),
+            '--workloads', 'phys_lanczos,phys_interall_lanczos1,phys_interall_lanczos2',
+            '--tag', 'main-5f5a490e', '--out', str(results / 'rust-c.csv')]
+bench.main()
+PY
+for n in 1 4 8; do
+  MVMC_BENCH_THREADS=$n MVMC_RS_SR_BACKEND=c-order MVMC_RS_MEASURE_PF_BACKEND=c-order \
+    OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 BLIS_NUM_THREADS=1 \
+    uv run --no-project python /tmp/mvmc-576-benchmark.py
+done
+```
+
+Julia の同一入力を準備する。固定パラメータや定義ファイルをコピーし、上記 C／Rust と同じサンプル数に設定する。
+
+```bash
+RESULTS="$PWD/target/bench/lanczos-interall-20261101"
+for name in phys_lanczos phys_interall_lanczos1 phys_interall_lanczos2; do mkdir -p "$RESULTS/julia-inputs/$name"; done
+cp -a tests/fixtures/physcal_181/hubbard_all_terms_lanczos1/inputs/. "$RESULTS/julia-inputs/phys_lanczos/"
+cp tests/fixtures/physcal_181/hubbard_all_terms_lanczos1/zqp_opt.dat "$RESULTS/julia-inputs/phys_lanczos/"
+for mode in 1 2; do
+  cp -a "tests/fixtures/native_c_lanczos_576/interall_real${mode}/inputs/." "$RESULTS/julia-inputs/phys_interall_lanczos${mode}/"
+  cp "tests/fixtures/native_c_lanczos_576/interall_real${mode}/zqp_opt.dat" "$RESULTS/julia-inputs/phys_interall_lanczos${mode}/"
+done
+for name in phys_lanczos phys_interall_lanczos1 phys_interall_lanczos2; do
+  sed -i -E 's/^NVMCSample[[:space:]]+.*/NVMCSample 20000/; s/^NDataQtySmp[[:space:]]+.*/NDataQtySmp 20/' "$RESULTS/julia-inputs/$name/modpara.def"
+done
+cat > "$RESULTS/julia_physcal.jl" <<'JULIA'
+using MVMCOptimizers, LinearAlgebra
+BLAS.set_num_threads(1)
+input = abspath(ARGS[1])
+output = abspath(ARGS[2])
+println("Julia=",VERSION," threads=",Threads.nthreads()," BLAS=",BLAS.get_config()," BLAS_threads=",BLAS.get_num_threads())
+for rep in 0:3
+    dest = joinpath(output,"julia-$(rep)")
+    @assert !ispath(dest)
+    mkpath(dest)
+    GC.gc()
+    start = time_ns()
+    result = MVMCOptimizers.run_phys_cal_from_namelist(joinpath(input,"namelist.def"); opt_para=joinpath(input,"zqp_opt.dat"),mode=:real,output_dir=dest)
+    seconds=(time_ns()-start)/1e9
+    @assert result.status == 0
+    files=filter(name->startswith(name,"zvo_ls_qqqq_"),readdir(dest))
+    @assert length(files)==20 && all(name -> !isempty(strip(read(joinpath(dest,name),String))),files)
+    println("BENCH rep=",rep," seconds=",seconds)
+    flush(stdout)
+end
+JULIA
+for n in 1 4 8; do
+  for name in phys_lanczos phys_interall_lanczos1 phys_interall_lanczos2; do
+    out="$RESULTS/${n}threads/outputs/$name"
+    mkdir -p "$out"
+    JULIA_NUM_THREADS=$n JULIA_MVMC_INNER_THREADS=1 JULIA_MVMC_PFAPACK_THREADS=1 \
+      OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MVMC_C_TIMER=1 \
+      julia +1.13.1 --project=extern/Julia-mVMC --startup-file=no --threads=$n \
+      "$RESULTS/julia_physcal.jl" "$RESULTS/julia-inputs/$name" "$out"
+  done
+done
+```
+
+Julia の時刻は同一プロセス内の公開 API 呼び出しで測り、最初の呼び出しをウォームアップとして捨てる。Rust の wall time は CLI 起動を含み、C はコンテナ内で `mpirun` を起動してからの wall time を測る。計時範囲が完全に同じではない点に注意する。
