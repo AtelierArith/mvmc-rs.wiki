@@ -38,4 +38,4 @@
 
 ## ベンチマーク
 
-[2026-11-01 のベンチマーク](Benchmark-2026-11-01)に対象、実行条件と再現コマンドを記載。RTX 3060 の GPU 常駐 Opt では Rust と Julia が動作し、ウォーム中央値はそれぞれ 4.8731 秒、5.1455 秒だった。GPU と共通の Hubbard L=128 最適化入力について、C・Julia・Rust の CPU 1・4・8・16 スレッド計測を完了した。Lanczos PhysCal の Julia CPU 計測は実行中。
+[2026-11-01 のベンチマーク](Benchmark-2026-11-01)に対象、実行条件と再現コマンドを記載。RTX 3060 の GPU 常駐 Opt では Rust と Julia が動作し、ウォーム中央値はそれぞれ 4.8731 秒、5.1455 秒だった。GPU と共通の Hubbard L=128 最適化入力について、C・Julia・Rust の CPU 1・4・8・16 スレッド計測を完了した。Lanczos PhysCal の Julia CPU 計測も完了した。
