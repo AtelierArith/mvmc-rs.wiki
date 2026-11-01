@@ -182,3 +182,73 @@ Julia の時刻は同一プロセス内の公開 API 呼び出しで測り、最
 1 スレッドの最初の実測について、20 出力単位分の `zvo_ls_*` を C と Rust で読み取り、ファイル数・行数・列数と有限性を確認した。最大絶対差は従来 Lanczos モード 1 が `1.18e-12`、`InterAll` モード 1・2 がそれぞれ `1.99e-13`。比較した出力値の桁・スケールに依存する観測値であり、全試行・全スレッドの検証を意味しない。
 
 8 スレッド指定の従来入力のウォームアップでも、C は OS スレッド 9 本・CPU 使用率約 795%、Rust は OS スレッド 9 本・約 101% を観測した。観測時点に限った結果であり、全カーネルの実行状況を示すものではない。
+
+## CPU・GPU 共通入力：Hubbard L=128 最適化
+
+上記 GPU 計測と同じ定義ファイルを使い、半充填 Hubbard 鎖 L=128、seed 79、20 最適化ステップ、各ステップ 320 サンプルの CPU 計測を追加する。C・Julia・Rust を各 1・4・8・16 スレッド、ウォームアップ 1 回と計測 3 回で順次測定中。結果は完了後に追記する。
+
+**比較の限界**：同じ物理モデル、入力ファイルおよびステップ数を使うが、CPU は SFMT の単一連続 Markov 連鎖からサンプルを取得し、GPU は XORWOW を用いる 320 個の独立 walker を並列実行する。乱数、提案とウォームアップの回数、処理構成が異なるため、CPU と GPU の時間比を同一計算量の加速率として扱うことはできない。GPU の結果と計測範囲は上記の表を参照。C の GPU 版は今回の対象にない。
+
+### 共通入力の CPU 計測を再現
+
+前述の CPU 計測の準備で Rust と C をビルドした後、リポジトリルートで次を実行する。出力先が既存の場合は消さずに別の新しい作業ディレクトリを指定すること。Julia の project はリポジトリ同梱の 1.13 用 Manifest を使用する。C と Rust はウォームアップ 1 回・計測 3 回を交互に実行し、Julia は 1 回のプロセス内でウォームアップ 1 回・計測 3 回を実行する。すべてのベンチマークを逐次実行する。
+
+```bash
+mkdir -p target/bench/lanczos-interall-20261101/gpu-input
+cp -a benchmark/hubbard_chain/inputs/hubbard_chain_L128/. target/bench/lanczos-interall-20261101/gpu-input/
+cp benchmark/host_gpu_comparison/results/L128-opt-20261012/{modpara.def,namelist.def} target/bench/lanczos-interall-20261101/gpu-input/
+cat > target/bench/lanczos-interall-20261101/common-opt.py <<'PY'
+from pathlib import Path
+import os,sys,shutil
+sys.path.insert(0,str(Path.cwd()/'scripts'))
+import bench_cpu_round as b
+threads=int(os.environ['MVMC_BENCH_THREADS']); root=Path.cwd()
+results=root/'target/bench/lanczos-interall-20261101'/'common-opt'/f'{threads}threads'
+results.mkdir(parents=True,exist_ok=True)
+b.WORKLOADS['common_hubbard_l128']=(root/'target/bench/lanczos-interall-20261101/gpu-input',{'NVMCCalMode':'0','NLanczosMode':'0'},[],None)
+r0,c0=b.run_rust,b.run_c
+counts={}
+def save(kind,dest):
+    counts[kind]=counts.get(kind,0)+1
+    files=list((dest/'output').glob('zvo_out*.dat'))
+    if not files or not any(f.read_text().strip() for f in files):
+        raise RuntimeError(f'{kind}: missing optimization output')
+    target=results/'outputs'/f'{kind}-{counts[kind]-1}'
+    target.parent.mkdir(parents=True,exist_ok=True)
+    shutil.copytree(dest/'output',target)
+def run_rust(binary,dest,flags,para,inner,env):
+    value=r0(binary,dest,flags,para,inner,env);save('rust',dest);return value
+def run_c(c_dir,image,dest,flags,para,workers):
+    value=c0(c_dir,image,dest,flags,para,workers);save('c',dest);return value
+b.run_rust,b.run_c=run_rust,run_c
+sys.argv=['bench_cpu_round.py','--c-dir','/tmp/mvmc-576-c-reference','--reps','3','--inner',str(threads),'--workloads','common_hubbard_l128','--tag','main-5f5a490e','--out',str(results/'rust-c.csv')]
+b.main()
+PY
+cat > target/bench/lanczos-interall-20261101/common_opt.jl <<'JL'
+using MVMCOptimizers, LinearAlgebra
+BLAS.set_num_threads(1)
+input=abspath(ARGS[1]); out=abspath(ARGS[2]); mkpath(out)
+println("Julia=",VERSION," threads=",Threads.nthreads()," BLAS=",BLAS.get_config()," BLAS_threads=",BLAS.get_num_threads())
+for rep in 0:3
+    dest=joinpath(out,"julia-$(rep)"); @assert !ispath(dest); mkpath(dest)
+    GC.gc(); start=time_ns()
+    result=MVMCOptimizers.run_para_opt_from_namelist(joinpath(input,"namelist.def");nsteps=20,nsmp=1,mode=:real,seed=79,output_dir=dest)
+    seconds=(time_ns()-start)/1e9
+    @assert result.status==0 && isfinite(result.final_energy_per_site)
+    println("BENCH rep=",rep," seconds=",seconds," energy_per_site=",result.final_energy_per_site);flush(stdout)
+end
+JL
+for n in 1 4 8 16; do
+  MVMC_BENCH_THREADS="$n" MVMC_RS_SR_BACKEND=c-order MVMC_RS_MEASURE_PF_BACKEND=c-order \
+    OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 BLIS_NUM_THREADS=1 \
+    uv run --no-project python target/bench/lanczos-interall-20261101/common-opt.py
+done
+for n in 1 4 8 16; do
+  out="$PWD/target/bench/lanczos-interall-20261101/common-opt/${n}threads/outputs"
+  JULIA_NUM_THREADS="$n" JULIA_MVMC_INNER_THREADS=1 JULIA_MVMC_PFAPACK_THREADS=1 \
+    OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MVMC_C_TIMER=1 \
+    julia +1.13.1 --project=extern/Julia-mVMC --startup-file=no --threads="$n" \
+    target/bench/lanczos-interall-20261101/common_opt.jl \
+    target/bench/lanczos-interall-20261101/gpu-input "$out"
+done
+```
