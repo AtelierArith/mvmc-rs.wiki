@@ -286,26 +286,30 @@ done
 
 ## CPU・RTX 3060 共通入力 PhysCal ベンチマーク（2026-11-02）
 
-### 対象と条件
+### 実行結果
 
-半充填 Hubbard 鎖 L=128、通常実数軌道、固定パラメータ PhysCal（`NVMCCalMode=1`、`NLanczosMode=0`）の公開実行経路を測定。定義ファイルと固定パラメータファイルは全実行で共通。`NVMCSample=320`、`NDataQtySmp=1`、`NVMCWarmUp=1`、`NVMCInterval=1`、seed 79、8 QP 面、BLAS 1 スレッド。ウォームアップ 1 回、計測 3 回を逐次実行し、表は中央値。固定ファイルの SHA-256 は `9130219b4af78438bee2f30171833e7a8f86a01ff11e23276af439652230fd90`（[保存ファイル](PhysCal-L128-fixed-parameters-20261102)）。このファイルは Rust の同入力 Opt を 2 ステップ・出力窓 2 で実行して作成した。
+ウォームアップ後の 3 回の中央値。
 
-Linux x86_64、Xeon E5-2699 v3、NVIDIA GeForce RTX 3060 12 GiB（物理 GPU 1）、NVIDIA driver 580.178.04、Rust 1.99.0、Julia 1.13.1、Julia BLAS `libopenblas64_`、CPU の C は mVMC 1.3.0。Rust main `5f5a490e3f4a4b77149b147f684ed2bbae252d77`、Julia `22bc829d3607e4aff860d5b0d1244932fac585fe`、C `d73d06bd529d3b2573f38eb5817c4a5f52971006`。
-
-| CPU スレッド | C | Julia | Rust |
+| CPU スレッド数 | C | Julia | Rust |
 |---:|---:|---:|---:|
 | 1 | 6.219 秒 | 4.278 秒 | 4.679 秒 |
 | 4 | 2.352 秒 | 4.711 秒 | 3.999 秒 |
 | 8 | 1.639 秒 | 3.714 秒 | 3.273 秒 |
 | 16 | 1.649 秒 | 3.835 秒 | 2.966 秒 |
 
-| RTX 3060 実装 | 中央値 | 対象と計時範囲 |
-|---|---:|---|
-| C | — | 使用した C 実行ファイルは CPU 版 |
-| Julia GPU | 0.731 秒 | JIT 後の同期済み公開 API 呼び出し |
-| Rust GPU | 5.809 秒 | CLI プロセス起動・CUDA 初期化から終了まで。内部 `All` 中央値は 2.547 秒 |
+| RTX 3060 | 中央値 |
+|---|---:|
+| Julia GPU | 0.731 秒 |
+| Rust GPU | 5.809 秒 |
+| C | GPU 版なし |
 
-**計時の範囲**：C は Docker 起動・`mpirun`・PhysCal・終了を含む wall time、Rust CPU/GPU は CLI 起動から終了までの wall time、Julia CPU/GPU は同一プロセス内の公開 API 呼び出しで初回 JIT と事前 `GC.gc()` を除外。Julia GPU は呼び出し前後に CUDA 同期を行う。GPU API は配列を返し、CPU はファイルを出力する。タイミング範囲も異なるため、表の比を同一処理の厳密な加速率とは扱わない。
+### 対象と条件
+
+半充填 Hubbard 鎖 L=128、通常実数軌道、固定パラメータ PhysCal（`NVMCCalMode=1`、`NLanczosMode=0`）の公開実行経路を測定。定義ファイルと固定パラメータファイルは全実行で共通。`NVMCSample=320`、`NDataQtySmp=1`、`NVMCWarmUp=1`、`NVMCInterval=1`、seed 79、8 QP 面、BLAS 1 スレッド。ウォームアップ 1 回、計測 3 回を逐次実行し、表は中央値。固定ファイルの SHA-256 は `9130219b4af78438bee2f30171833e7a8f86a01ff11e23276af439652230fd90`（[保存ファイル](PhysCal-L128-fixed-parameters-20261102)）。このファイルは Rust の同入力 Opt を 2 ステップ・出力窓 2 で実行して作成した。
+
+Linux x86_64、Xeon E5-2699 v3、NVIDIA GeForce RTX 3060 12 GiB（物理 GPU 1）、NVIDIA driver 580.178.04、Rust 1.99.0、Julia 1.13.1、Julia BLAS `libopenblas64_`、CPU の C は mVMC 1.3.0。Rust main `5f5a490e3f4a4b77149b147f684ed2bbae252d77`、Julia `22bc829d3607e4aff860d5b0d1244932fac585fe`、C `d73d06bd529d3b2573f38eb5817c4a5f52971006`。
+
+**計時の範囲**：C は Docker 起動・`mpirun`・PhysCal・終了を含む wall time、Rust CPU/GPU は CLI 起動から終了までの wall time、Julia CPU/GPU は同一プロセス内の公開 API 呼び出しで初回 JIT と事前 `GC.gc()` を除外。Julia GPU は呼び出し前後に CUDA 同期を行う。Rust GPU の内部 `All` タイマーの中央値は 2.547 秒。GPU API は配列を返し、CPU はファイルを出力する。タイミング範囲も異なるため、表の比を同一処理の厳密な加速率とは扱わない。
 
 **サンプリング**：C・Julia CPU・Rust CPU/GPU は SFMT による単一連鎖から 320 サンプルを保持し、設定から導かれる提案回数は `(1+320)×128=41,088`。Julia GPU は XORWOW の 320 独立 walker、それぞれウォームアップ 128 回と間隔 128 回で `320×(128+128)=81,920` 提案。これは設定に基づく回数であり、有効な移動数・受理数や有効サンプル数ではない。乱数・経路・提案回数が異なるため、Julia GPU と CPU の軌跡は一致しない。
 
