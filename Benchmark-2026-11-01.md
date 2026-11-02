@@ -520,3 +520,10 @@ Rust 変更前 `cf17b0be51e991209875e54b18f86fccb9d078c4`、最終実装 `4ce6a2
 全体テスト 1,643 件、CUDA 関連の正当性テスト 6 件が成功。Rust の変更前後・1/4/8/16 スレッド・繰り返しで SFMT 状態、消費語数、採否判断、保存配置が一致し、記録した数値の最大差も 0 だった。既存の独立 C 参照テストは維持した。新しい全状態比較は Rust 同士の比較であり、L=128 の C 全プロセス RNG 状態を新規取得したという意味ではない。
 
 [詳細・再現コマンド・入力・全計測値と生データ](https://github.com/AtelierArith/mvmc-rs/tree/main/benchmark/cpu_scaling_l128)、[改善 PR #625](https://github.com/AtelierArith/mvmc-rs/pull/625)。GPU PhysCal の問題は [#587](https://github.com/AtelierArith/mvmc-rs/issues/587) で別途対応中。
+
+再現時に新しい Docker named volume を使う場合は、レポートの `cargo build` の前に所有者を設定する。`bench_target` と `bench_image` はレポートの再現コマンドで定義した値を使う。Dev Container イメージの実行ユーザーは `vscode` で、新規ボリュームは初期状態では root 所有になる。この初期化は新規ボリュームで書き込み可能になることまで確認した。
+
+```bash
+docker run --rm --user root -v "$bench_target:/target" "$bench_image" \
+  chown vscode:vscode /target
+```
