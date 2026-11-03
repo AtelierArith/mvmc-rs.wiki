@@ -1,43 +1,78 @@
 # ベンチマーク（2026-11-01）
 
-2026-11-03 の更新：[CPU 並列性能の改善](#cpu-scaling-l128-20261103)、[GPU PhysCal の再測定と改善](#physcal-l128-20261103)。初回記録と追記は、各節のソース版・計時範囲を分けて記載している。
+2026-11-03 の更新：[更新後 Julia・Rust の Lanczos PhysCal 再測定](#cpulanczos-physcal)、[CPU 並列性能の改善](#cpu-scaling-l128-20261103)、[GPU PhysCal の再測定と改善](#physcal-l128-20261103)。初回記録と追記は、各節のソース版・計時範囲を分けて記載している。
 
-対象の Rust main は `5f5a490e3f4a4b77149b147f684ed2bbae252d77`、Julia-mVMC は `22bc829d3607e4aff860d5b0d1244932fac585fe`、C は mVMC 1.3.0 `d73d06bd529d3b2573f38eb5817c4a5f52971006`。ホストは Linux x86_64、Xeon E5-2699 v3、Rust 1.99.0、Julia 1.13.1。計測条件、中央値と再現コマンドを以下に示す。
+初回計測で使った Rust main は `5f5a490e3f4a4b77149b147f684ed2bbae252d77`、Julia-mVMC は `22bc829d3607e4aff860d5b0d1244932fac585fe`、C は mVMC 1.3.0 `d73d06bd529d3b2573f38eb5817c4a5f52971006`。ホストは Linux x86_64、Xeon E5-2699 v3、Rust 1.99.0、Julia 1.13.1。計測条件、中央値と再現コマンドを以下に示す。
 
 ## CPU：Lanczos PhysCal
 
-6 サイト Hubbard 鎖の固定パラメータ PhysCal を対象とする。従来の `phys_lanczos`（Lanczos モード 1）と、スピン保存 `InterAll` を追加したモード 1・2 を計測する。各試行は `NVMCSample=20000`、`NDataQtySmp=20`、乱数 seed 1。実装ごとに計算スレッドを 1・4・8・16 とし、BLAS は 1 スレッドに固定する。ウォームアップ 1 回、計測 3 回。Rust／C は交互に計測し、Julia は同じ入力を別途実行する。各言語のタイマーの範囲は結果とともに示す。
+6 サイト Hubbard 鎖の固定パラメータ PhysCal を対象とする。従来の `phys_lanczos`（Lanczos モード 1）と、スピン保存 `InterAll` を追加したモード 1・2 を計測する。各試行は `NVMCSample=20000`、`NDataQtySmp=20`、乱数 seed 1。実装ごとに計算スレッドを 1・4・8・16 とし、BLAS は 1 スレッドに固定する。ウォームアップ 1 回、計測 3 回の中央値。**2026-11-03 に更新後の Julia と現在の Rust だけを再計測した。C 列は初回の過去記録を保持しており、今回の再測定ではない。** 各条件は逐次実行し、CPU affinity・周波数固定はしていない。
+
+Julia は upstream PR [#90](https://github.com/tmisawa/Julia-mVMC/pull/90) を含む `611031147f1bad9704c55084f6817feeba481b13`、Julia 1.13.1、OpenBLAS 0.3.30 ILP64。Rust の実装は main `835cbad931e9303a465ee6845e96755dfe5031a1`（submodule 更新 PR #631 と計測用ファイルのみを重ねた状態）、Rust 1.99.0、OpenBLAS 0.3.26。ホストは Linux x86_64、Xeon E5-2699 v3。Rust は明示的な `c-order` 測定経路を使った。
+
+**計時範囲**：Julia は同一プロセス内の公開 API（入力読み込みと出力を含み、初回 JIT・プロセス起動・直前の明示的 GC を除外）。Rust は CLI の起動から終了まで。C は初回記録の `mpirun` 起動から終了まで。全列を同時期・同じ計時範囲で測った厳密な速度比ではない。
 
 **従来 Lanczos モード 1**
 
-| CPU スレッド数 | C | Julia | Rust |
+| CPU スレッド数 | C（過去の記録） | Julia（更新後） | Rust（再計測） |
 |---:|---:|---:|---:|
-| 1 | 37.432 秒 | 454.257 秒 | 33.685 秒 |
-| 4 | 59.024 秒 | 431.957 秒 | 35.046 秒 |
-| 8 | 80.723 秒 | 450.145 秒 | 35.124 秒 |
-| 16 | 121.756 秒 | 452.813 秒 | 35.159 秒 |
+| 1 | 37.432 秒 | 57.010 秒 | 32.644 秒 |
+| 4 | 59.024 秒 | 57.928 秒 | 40.895 秒 |
+| 8 | 80.723 秒 | 58.915 秒 | 45.421 秒 |
+| 16 | 121.756 秒 | 59.883 秒 | 47.280 秒 |
 
 **InterAll Lanczos モード 1**
 
-| CPU スレッド数 | C | Julia | Rust |
+| CPU スレッド数 | C（過去の記録） | Julia（更新後） | Rust（再計測） |
 |---:|---:|---:|---:|
-| 1 | 55.444 秒 | 746.082 秒 | 60.255 秒 |
-| 4 | 76.488 秒 | 750.092 秒 | 64.460 秒 |
-| 8 | 103.218 秒 | 744.511 秒 | 64.136 秒 |
-| 16 | 149.027 秒 | 742.480 秒 | 63.990 秒 |
+| 1 | 55.444 秒 | 112.181 秒 | 62.813 秒 |
+| 4 | 76.488 秒 | 117.086 秒 | 73.294 秒 |
+| 8 | 103.218 秒 | 114.419 秒 | 77.397 秒 |
+| 16 | 149.027 秒 | 117.568 秒 | 79.188 秒 |
 
 **InterAll Lanczos モード 2**
 
-| CPU スレッド数 | C | Julia | Rust |
+| CPU スレッド数 | C（過去の記録） | Julia（更新後） | Rust（再計測） |
 |---:|---:|---:|---:|
-| 1 | 79.207 秒 | 1117.092 秒 | 83.125 秒 |
-| 4 | 110.051 秒 | 1076.365 秒 | 87.910 秒 |
-| 8 | 136.745 秒 | 1098.661 秒 | 88.165 秒 |
-| 16 | 217.174 秒 | 1113.667 秒 | 87.427 秒 |
+| 1 | 79.207 秒 | 166.002 秒 | 85.371 秒 |
+| 4 | 110.051 秒 | 171.593 秒 | 96.929 秒 |
+| 8 | 136.745 秒 | 172.114 秒 | 101.337 秒 |
+| 16 | 217.174 秒 | 174.022 秒 | 114.624 秒 |
 
-**スレッド並列について**：今回の 6 サイト入力では、1 スレッドから増やしても明確な高速化は見られず、C はむしろ遅くなった。C では複数コアの使用を観測している。小さい問題では並列処理の管理や同期の負荷が計算時間を上回る可能性があるが、今回の測定では原因を特定していない。設定スレッド数と各カーネルの実際の並列実行は区別する必要がある。
+**Julia の改善**：1 スレッドの従来モード 1 は 454.257 秒 → 57.010 秒（約 7.97 倍）、InterAll モード 1 は 746.082 秒 → 112.181 秒（約 6.65 倍）、モード 2 は 1117.092 秒 → 166.002 秒（約 6.73 倍）。いずれも当該ホストでの更新前後の観測値で、周波数固定・ホスト占有はしていない。Rust の InterAll モード 2・16 スレッドの本計測は 116.907／114.624／107.865 秒で、全 3 回を除外せず保持した。
+
+**出力検証と制限**：全 96 実行（24 ウォームアップ＋72 本計測）の Lanczos 出力 5,760 ファイルの形状と有限性を検査した。同じスレッド数での反復間の最大絶対差は 0、スレッド数をまたぐ同一実装内の最大差は約 `4.93e-13`。1 スレッドの初回本計測について、更新後 Julia と保存済みの更新前 Julia の差は全 Lanczos 出力で最大約 `3.46e-13`、Rust の 1 スレッド初回本計測は保存済み Rust と数値差 0 だった。計算値を bitwise 比較する検査ではない。
+
+同じ 1 スレッド初回本計測の比較で、従来モード 1 の Julia/Rust 差は最大約 `9.12e-13`。一方、**InterAll モード 1・2 は既存の Julia/Rust 不一致が残る**（QQQQ の最大絶対差 `0.4573802746838851`、`ls_out` は約 `0.02279`）。更新前 Julia との一致を確認しており、今回の高速化で新しく生じた差ではない。Monte Carlo ノイズとして扱ったり、全実装の数値一致が通ったと解釈したりしない。上流の通常 C 参照 Lanczos 統合テスト 65 件と新規 Pfaffian 回帰テスト 328 件は通ったが、この InterAll 入力での不一致の解消を意味しない。
+
+[全反復・出力・ハッシュ・検証結果・再現スクリプト](https://github.com/AtelierArith/mvmc-rs/tree/e1e7cc0d7df1454c824e5ec70d35beced48e7f65/benchmark/lanczos_refresh)、[更新前の表](https://github.com/AtelierArith/mvmc-rs/blob/e1e7cc0d7df1454c824e5ec70d35beced48e7f65/benchmark/lanczos_refresh/historical-wiki.md)、[PR #632](https://github.com/AtelierArith/mvmc-rs/pull/632)。
+
+**スレッド並列について**：今回の 6 サイト入力では、1 スレッドから増やしても明確な高速化は見られず、C はむしろ遅くなった。初回の C 計測では複数コアの使用を観測している。小さい問題では並列処理の管理や同期の負荷が計算時間を上回る可能性があるが、今回の測定では原因を特定していない。設定スレッド数と各カーネルの実際の並列実行は区別する必要がある。
 
 この結果は、Lanczos PhysCal 全般で並列化が効かないことを示すものではない。より大きな系や個々の Lanczos 処理での効果を判断するには、系のサイズを変えた計測と処理ごとのプロファイルが必要。参考として、同じ計算機の [L=128・Lanczos なし PhysCal](#physcal-l128-20261102) では、C は 1 スレッド 6.219 秒から 8 スレッド 1.639 秒、Rust は 4.679 秒から 3.273 秒へ短縮した。入力と計算内容が異なるため、Lanczos 自体の並列効果を直接比較するものではない。
+
+### 更新後 Julia・Rust の再現コマンド
+
+Linux x86_64 と通常の Rust／BLAS・LAPACK 開発環境、Juliaup の Julia 1.13.1、`uv` が必要。以下は新しい checkout と出力先を使い、C は実行しない。3 ケース × 4 スレッド数 × 2 実装 × 4 反復を逐次実行するため、完了まで時間がかかる。別のビルド・ベンチマークと同時実行しない。
+
+```bash
+git clone https://github.com/AtelierArith/mvmc-rs /tmp/mvmc-lanczos-630-repro
+cd /tmp/mvmc-lanczos-630-repro
+git checkout --detach e1e7cc0d7df1454c824e5ec70d35beced48e7f65
+git submodule update --init --recursive extern/Julia-mVMC
+JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+  julia +1.13.1 --project=extern/Julia-mVMC --startup-file=no \
+  -e 'using Pkg; Pkg.instantiate(); Pkg.build("PfaPack"); Pkg.build("SFMT")'
+CARGO_TARGET_DIR=/tmp/mvmc-lanczos-630-target \
+  cargo build --locked --release -p mvmc-cli
+uv run --no-project python benchmark/lanczos_refresh/measure.py \
+  --rust /tmp/mvmc-lanczos-630-target/release/mvmc \
+  --output /tmp/mvmc-lanczos-630-results
+uv run --no-project python benchmark/lanczos_refresh/verify.py \
+  /tmp/mvmc-lanczos-630-results
+```
+
+ドライバーが元の fixture と固定パラメータをコピーし、`NVMCSample=20000`・`NDataQtySmp=20` を設定する。各条件のスレッド環境、BLAS 1 スレッド、計時、全反復の出力保存もドライバー内で指定している。`summary.json` が中央値、`timings.json` がウォームアップを含む全時間、`verification.json` が検証結果。保存済みの実測データは上記リンクの `results/20261103/raw.tar.gz` から取得できる。
 
 ## RTX 3060：GPU 常駐 Opt
 
@@ -71,7 +106,9 @@ uv run --no-project python benchmark/host_gpu_comparison/results/L128-opt-faster
 
 過去の同条件記録：[L128 GPU Opt 比較](https://github.com/AtelierArith/mvmc-rs/blob/main/benchmark/host_gpu_comparison/results/L128-opt-faster-20261013/README.md)。
 
-## CPU ベンチマークの再現方法
+## CPU ベンチマークの再現方法（初回記録）
+
+以下は初回の C・Julia・Rust 計測手順。更新後 Julia と Rust のみを再測定する場合は、上の「更新後 Julia・Rust の再現コマンド」を使う。
 
 Linux x86_64 の開発環境、Julia 1.13.1、`uv`、Docker とリポジトリの Dev Container イメージが必要。参考： [開発コンテナ](https://github.com/AtelierArith/mvmc-rs/blob/main/docs/DEV_CONTAINER.md)、[従来の CPU 計測](https://github.com/AtelierArith/mvmc-rs/blob/main/benchmark/cpu_round/README.md)。計測対象と同一の commit を checkout し、他のビルドや計測を同時実行しない。以下の `/tmp` と `target/bench` は新しい出力先を使うこと。
 
@@ -193,13 +230,13 @@ done
 
 Julia の時刻は同一プロセス内の公開 API 呼び出しで測り、最初の呼び出しをウォームアップとして捨てる。Rust の wall time は CLI 起動を含み、C はコンテナ内で `mpirun` を起動してからの wall time を測る。計時範囲が完全に同じではない点に注意する。
 
-### 途中のスレッド動作観測
+### 初回記録のスレッド動作観測
 
 4 スレッドを指定した `phys_lanczos` と `phys_interall_lanczos1` では、Rust プロセスに 5 本（呼び出し側とワーカー）の OS スレッドが存在したが、観測時のプロセス CPU 使用率はおよそ 100% だった。この小さな入力では設定だけでは 4 コアの並列実行を確認できていない。C の対応する実行は 5 本の OS スレッド、約 395～398% の CPU 使用率を観測した。これは実行中の `ps` の時点観測で、全時間帯の詳細なプロファイルではない。詳細は各条件の測定ログを参照。
 
 16 スレッド指定の従来 Lanczos 入力では、C プロセスの実行中に約 1,594% の CPU 使用率、Rust の実行中に約 100% を観測した。いずれも `ps` の一時点の観測であり、全区間の平均やすべてのカーネルの並列性を表すものではない。
 
-### CPU 出力の途中確認
+### 初回記録の CPU 出力確認
 
 1 スレッドの最初の実測について、20 出力単位分の `zvo_ls_*` を C と Rust で読み取り、ファイル数・行数・列数と有限性を確認した。最大絶対差は従来 Lanczos モード 1 が `1.18e-12`、`InterAll` モード 1・2 がそれぞれ `1.99e-13`。比較した出力値の桁・スケールに依存する観測値であり、全試行・全スレッドの検証を意味しない。
 
