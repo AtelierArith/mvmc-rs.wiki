@@ -1,6 +1,6 @@
 # mvmc-rs の現状
 
-更新：2026-11-03。対象：main `176056f32f44154ad98207fec815e9eb50d5ad0e`。CPU の数値・乱数仕様は C mVMC 1.3.0 を正とし、Julia は補助参照とする。GPU 常駐 Opt は Julia GPU の数値・乱数契約を参照する。以下は対応する入力・実行経路の範囲を示す。
+更新：2026-11-03。対象：main `ab10344c499872923ccbb96695d3a99c64d61e7a`。CPU の数値・乱数仕様は C mVMC 1.3.0 を正とし、Julia は補助参照とする。GPU 常駐 Opt は Julia GPU の数値・乱数契約を参照する。以下は対応する入力・実行経路の範囲を示す。
 
 ## できていること
 
@@ -29,6 +29,8 @@
 - **MPI の比較・調整**：C・Julia・Rust の native MPI 比較と PhysCal MPI の性能調整は継続課題。[#495](https://github.com/AtelierArith/mvmc-rs/issues/495)、[#497](https://github.com/AtelierArith/mvmc-rs/issues/497)
 
 ## 今回完了した作業
+
+- CPU・GPU ベンチマークの一括実行：[PR #635](https://github.com/AtelierArith/mvmc-rs/pull/635)、[Issue #634](https://github.com/AtelierArith/mvmc-rs/issues/634)。準備・ビルド・計測・結果表の保存まで各 1 コマンドで実行できる。Python は `uv run` を使い、CPU と RTX 3060 の実機で検証した。
 
 - tenferro v0.8 移行：[CPU #569](https://github.com/AtelierArith/mvmc-rs/issues/569)、[CUDA #570](https://github.com/AtelierArith/mvmc-rs/issues/570)、[共有拡張 #571](https://github.com/AtelierArith/mvmc-rs/issues/571)、[移行全体 #585](https://github.com/AtelierArith/mvmc-rs/issues/585)。GPU の古いバージョン表示も [#626](https://github.com/AtelierArith/mvmc-rs/issues/626) で修正した。
 - CPU の L=128 並列性能調査と改善：[PR #625](https://github.com/AtelierArith/mvmc-rs/pull/625)、[Issue #586](https://github.com/AtelierArith/mvmc-rs/issues/586)。独立面の Pfaffian と測定行列の準備を並列化した。
@@ -61,3 +63,14 @@ GPU は従来の #587 の結果を保持している。RTX 3060 PhysCal CLI は 
 Linux/macOS の通常・MPI/SIMD 構成を含む全 CI が通過した。#629 のローカル全体テストは 1,645 件成功し、Clippy・整形・ドキュメント検査、CUDA 全ターゲットのコンパイル確認にも成功した。RTX 3060 の関連 CUDA 回帰テスト 8 件は従来の #587 での結果で、今回の GPU 性能再測定ではない。対象条件と検証範囲は各レポートに記録している。
 
 [Benchmark Wiki：全スレッド数・CPU/GPU・再現コマンド](Benchmark-2026-11-01)、[CPU 調査と生データ](https://github.com/AtelierArith/mvmc-rs/tree/main/benchmark/cpu_scaling_l128)、[GPU PhysCal 調査と生データ](https://github.com/AtelierArith/mvmc-rs/tree/main/benchmark/gpu_physcal_l128)を参照。GPU の機能拡張と統合ステージの残作業は [#574](https://github.com/AtelierArith/mvmc-rs/issues/574) で追跡する。
+
+## ベンチマークを実行する
+
+リポジトリのルートで実行する。共通の Hubbard L=128 の最適化と PhysCal（Lanczos なし）を対象とする。
+
+```bash
+bash scripts/benchmark_cpu.sh
+bash scripts/benchmark_gpu.sh
+```
+
+CPU は C・Julia・Rust の 1・4・8・16 スレッド、GPU は Julia・Rust を計測する。短い動作確認は `--smoke`、計測せず設定を見る場合は `--dry-run`。結果は `target/bench/` 以下の新規ディレクトリに保存される。[必要環境・全オプション・計時範囲とサンプリングの違い](https://github.com/AtelierArith/mvmc-rs/blob/main/scripts/benchmark/README.md)を参照。

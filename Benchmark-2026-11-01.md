@@ -4,6 +4,23 @@
 
 初回計測で使った Rust main は `5f5a490e3f4a4b77149b147f684ed2bbae252d77`、Julia-mVMC は `22bc829d3607e4aff860d5b0d1244932fac585fe`、C は mVMC 1.3.0 `d73d06bd529d3b2573f38eb5817c4a5f52971006`。ホストは Linux x86_64、Xeon E5-2699 v3、Rust 1.99.0、Julia 1.13.1。計測条件、中央値と再現コマンドを以下に示す。
 
+## CPU・GPU ベンチマークの一括実行
+
+リポジトリのルートから、次の各 1 コマンドで準備・ビルド・計測・結果表の作成まで実行できる。
+
+```bash
+bash scripts/benchmark_cpu.sh
+bash scripts/benchmark_gpu.sh
+```
+
+対象は共通の Hubbard L=128 入力の **20 ステップ最適化と固定パラメータ PhysCal（Lanczos なし）**。CPU は C・Julia・Rust を 1・4・8・16 物理コアで、GPU は Julia・Rust を選択した NVIDIA GPU で計測する。ウォームアップ 1 回＋本計測 3 回。Python はすべて `uv run --no-project python` 経由で実行する。
+
+結果は新規の `target/bench/cpu-<UTC>-<pid>`／`gpu-<UTC>-<pid>` に保存し、`report.md` が結果の表、`summary.json` が中央値、`timings.json` が各反復、`metadata.json` と実装別ログがソース・入力・環境の記録になる。CPU は明示的 PF/SR `c-order` 経路。CPU の CLI と Julia の API、GPU の walker／乱数契約などの違いはレポートと説明書に記載している。
+
+短い動作確認は `--smoke`、実行せず計画を見る場合は `--dry-run`。GPU の指定例は `bash scripts/benchmark_gpu.sh --device 1`。CPU と GPU の入口を同時に実行しようとすると、共通ロックで拒否する。小さい問題・本計測 1 回の smoke 値を、このページのフルサイズ性能表の代わりには使わない。Lanczos の再現は別節の専用ドライバーを使う。
+
+必要な Linux・Rust/BLAS・Juliaup 1.13.1・`uv`、CPU 用 Docker、GPU 用 CUDA ライブラリ等の前提と全オプションは [一括実行の説明書](https://github.com/AtelierArith/mvmc-rs/blob/main/scripts/benchmark/README.md) を参照。[PR #635](https://github.com/AtelierArith/mvmc-rs/pull/635)、[CPU・RTX 3060 の実機検証記録](https://github.com/AtelierArith/mvmc-rs/tree/main/benchmark/entrypoints/results/20261103-smoke)。
+
 ## CPU：Lanczos PhysCal
 
 6 サイト Hubbard 鎖の固定パラメータ PhysCal を対象とする。従来の `phys_lanczos`（Lanczos モード 1）と、スピン保存 `InterAll` を追加したモード 1・2 を計測する。各試行は `NVMCSample=20000`、`NDataQtySmp=20`、乱数 seed 1。実装ごとに計算スレッドを 1・4・8・16 とし、BLAS は 1 スレッドに固定する。ウォームアップ 1 回、計測 3 回の中央値。**2026-11-03 に更新後の Julia と現在の Rust だけを再計測した。C 列は初回の過去記録を保持しており、今回の再測定ではない。** 各条件は逐次実行し、CPU affinity・周波数固定はしていない。
