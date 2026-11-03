@@ -1,6 +1,6 @@
 # mvmc-rs の現状
 
-更新：2026-11-03。対象：main `835cbad931e9303a465ee6845e96755dfe5031a1`。CPU の数値・乱数仕様は C mVMC 1.3.0 を正とし、Julia は補助参照とする。GPU 常駐 Opt は Julia GPU の数値・乱数契約を参照する。以下は対応する入力・実行経路の範囲を示す。
+更新：2026-11-03。対象：main `176056f32f44154ad98207fec815e9eb50d5ad0e`。CPU の数値・乱数仕様は C mVMC 1.3.0 を正とし、Julia は補助参照とする。GPU 常駐 Opt は Julia GPU の数値・乱数契約を参照する。以下は対応する入力・実行経路の範囲を示す。
 
 ## できていること
 
@@ -32,24 +32,32 @@
 
 - tenferro v0.8 移行：[CPU #569](https://github.com/AtelierArith/mvmc-rs/issues/569)、[CUDA #570](https://github.com/AtelierArith/mvmc-rs/issues/570)、[共有拡張 #571](https://github.com/AtelierArith/mvmc-rs/issues/571)、[移行全体 #585](https://github.com/AtelierArith/mvmc-rs/issues/585)。GPU の古いバージョン表示も [#626](https://github.com/AtelierArith/mvmc-rs/issues/626) で修正した。
 - CPU の L=128 並列性能調査と改善：[PR #625](https://github.com/AtelierArith/mvmc-rs/pull/625)、[Issue #586](https://github.com/AtelierArith/mvmc-rs/issues/586)。独立面の Pfaffian と測定行列の準備を並列化した。
+- CPU の 8・16 スレッド追加改善：[PR #633](https://github.com/AtelierArith/mvmc-rs/pull/633)、[Issue #629](https://github.com/AtelierArith/mvmc-rs/issues/629)。ワーカーと Pfaffian バッファの再利用、Green 演算の負荷分散により、L=128 最適化・PhysCal の全 4 条件で C/Rust ≥ 1.1 を達成した。
 - GPU PhysCal の再現・CUDA 追跡・PTX キャッシュ・数値と乱数検証：[PR #627](https://github.com/AtelierArith/mvmc-rs/pull/627)、[Issue #587](https://github.com/AtelierArith/mvmc-rs/issues/587)。すべて main にマージ済み。
 
 ## 性能の現状
 
 Hubbard L=128、各比較で同じ定義、PhysCal では同じ固定パラメータ、ウォームアップ 1 回＋本計測 3 回の中央値。CPU は明示的 `c-order` 測定経路、GPU は既存の単一 SFMT 連鎖。
 
-| 対象 | 改善前／無効時 | 改善後 |
-|---|---:|---:|
-| CPU 最適化・8 スレッド | 48.049 秒 | 21.645 秒 |
-| CPU PhysCal・8 スレッド | 3.690 秒 | 2.281 秒 |
-| RTX 3060 PhysCal CLI・PTX 再利用 | 5.860 秒 | 2.852 秒 |
+CPU は #629 で新たに C/Rust を交互計測した。Docker 起動を除外し、プロセス起動・終了（C は `mpirun -np 1`）を含む wall time。物理コアに固定、BLAS は 1 スレッド。
 
-CPU の改善率を既定の `calc-m-all` 全体に適用することはできない。1 スレッドの中央値は最適化で約 1.1%、PhysCal で約 4.0%悪化した。C は複数条件で依然速く、16 スレッドが必ず 8 スレッドより速いわけでもない。
+| CPU 対象 | スレッド数 | C | Rust | C/Rust |
+|---|---:|---:|---:|---:|
+| 最適化・20 SR ステップ | 8 | 19.565 秒 | 17.660 秒 | 1.108 倍 |
+| 最適化・20 SR ステップ | 16 | 21.817 秒 | 16.417 秒 | 1.329 倍 |
+| PhysCal・1 窓・Lanczos なし | 8 | 1.261 秒 | 1.026 秒 | 1.229 倍 |
+| PhysCal・1 窓・Lanczos なし | 16 | 1.291 秒 | 0.961 秒 | 1.343 倍 |
+
+4 条件すべてで C より 1.1 倍以上高速になった。これは明示的 `c-order` 経路・当該ホストの 3 回の中央値についての結果で、既定 `calc-m-all` 全体や他の入力への保証ではない。8 スレッド最適化の余裕は小さく、周波数固定・ホスト占有はしていない。今回 1・4 スレッドや Julia は再計測していない。
+
+変更前後の 1/4/8/16 スレッドと 16 スレッド再実行で、SFMT 全状態・消費語数・採否判断・保存配置が一致した。約 73 万個ずつの数値項目は既存の絶対・相対誤差境界を満たし、観測最大差は 0。今回の C/Rust 出力 56 ファイル対も同じ境界で通過し、最大の誤差／許容境界比は 0.188。C 全プロセスの RNG 状態を新規取得した比較ではない。[測定条件・全反復・再現手順](https://github.com/AtelierArith/mvmc-rs/blob/c7c003db/benchmark/cpu_scaling_l128/results/20261103-issue629/report.md)
+
+GPU は従来の #587 の結果を保持している。RTX 3060 PhysCal CLI は PTX 再利用無効時 5.860 秒 → 有効時 2.852 秒。
 
 出力なしのウォーム API は Rust GPU **2.563 秒**、Julia GPU **0.735 秒**。Rust は単一 SFMT 連鎖・41,088 提案、Julia は 320 XORWOW walker・81,920 提案で、同じカーネルの厳密な加速率ではない。PTX キャッシュは起動時の約 3 秒のコンパイルを省く改善であり、実行中の細かな GPU 往復・同期は残る。
 
-**数値確認**：CPU/GPU 各 4 回で完全な SFMT 状態・消費数・採否判断・保存配置が一致した。33 組の出力の最大絶対差は約 `3.64e-12`。Julia との違いは初期化の乱数・配置から確認し、同じ配置でのエネルギーと全 Green 値は明示的な誤差境界で一致した。浮動小数点値と厳密な乱数・整数状態は分けて検証している。
+**GPU 改善時の数値確認（#587）**：CPU/GPU 各 4 回で完全な SFMT 状態・消費数・採否判断・保存配置が一致した。33 組の出力の最大絶対差は約 `3.64e-12`。Julia との違いは初期化の乱数・配置から確認し、同じ配置でのエネルギーと全 Green 値は明示的な誤差境界で一致した。浮動小数点値と厳密な乱数・整数状態は分けて検証している。
 
-Linux/macOS の通常・MPI/SIMD 構成を含む全 CI が通過し、RTX 3060 の関連 CUDA 回帰テスト 8 件も成功した。対象条件と検証範囲は各レポートに記録している。
+Linux/macOS の通常・MPI/SIMD 構成を含む全 CI が通過した。#629 のローカル全体テストは 1,645 件成功し、Clippy・整形・ドキュメント検査、CUDA 全ターゲットのコンパイル確認にも成功した。RTX 3060 の関連 CUDA 回帰テスト 8 件は従来の #587 での結果で、今回の GPU 性能再測定ではない。対象条件と検証範囲は各レポートに記録している。
 
 [Benchmark Wiki：全スレッド数・CPU/GPU・再現コマンド](Benchmark-2026-11-01)、[CPU 調査と生データ](https://github.com/AtelierArith/mvmc-rs/tree/main/benchmark/cpu_scaling_l128)、[GPU PhysCal 調査と生データ](https://github.com/AtelierArith/mvmc-rs/tree/main/benchmark/gpu_physcal_l128)を参照。GPU の機能拡張と統合ステージの残作業は [#574](https://github.com/AtelierArith/mvmc-rs/issues/574) で追跡する。

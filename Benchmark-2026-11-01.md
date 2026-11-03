@@ -1,6 +1,6 @@
 # ベンチマーク（2026-11-01）
 
-2026-11-03 の更新：[更新後 Julia・Rust の Lanczos PhysCal 再測定](#cpulanczos-physcal)、[CPU 並列性能の改善](#cpu-scaling-l128-20261103)、[GPU PhysCal の再測定と改善](#physcal-l128-20261103)。初回記録と追記は、各節のソース版・計時範囲を分けて記載している。
+2026-11-03 の更新：[更新後 Julia・Rust の Lanczos PhysCal 再測定](#cpulanczos-physcal)、[CPU 並列性能の改善（#586）](#cpu-scaling-l128-20261103)、[C より 1.1 倍以上高速化（#629）](#cpu-scaling-l128-issue629)、[GPU PhysCal の再測定と改善](#physcal-l128-20261103)。初回記録と追記は、各節のソース版・計時範囲を分けて記載している。
 
 初回計測で使った Rust main は `5f5a490e3f4a4b77149b147f684ed2bbae252d77`、Julia-mVMC は `22bc829d3607e4aff860d5b0d1244932fac585fe`、C は mVMC 1.3.0 `d73d06bd529d3b2573f38eb5817c4a5f52971006`。ホストは Linux x86_64、Xeon E5-2699 v3、Rust 1.99.0、Julia 1.13.1。計測条件、中央値と再現コマンドを以下に示す。
 
@@ -561,6 +561,8 @@ uv run --no-project python "$B/benchmark.py" 2>&1 | tee "$B/benchmark.log"
 
 ## CPU 並列性能の再測定と改善（2026-11-03、#586）
 
+この節は #586 の履歴。続く [#629 の新しい C/Rust 交互測定](#cpu-scaling-l128-issue629)では、8・16 スレッドの最適化・PhysCal 全 4 条件で C/Rust ≥ 1.1 を満たした。
+
 Hubbard L=128 の共通入力を使い、Opt は 20 SR ステップ、PhysCal は固定パラメータ 1 窓（Lanczos なし）を測定した。各条件はウォームアップ 1 回＋本計測 3 回。以下はプロセス起動・終了を含む wall time の中央値。C は `mpirun -np 1` を含むが、今回の表では C・Rust とも Docker 起動を除外した。過去の表とは計時範囲が異なる。
 
 明示的な `MVMC_RS_MEASURE_PF_BACKEND=c-order` 経路で、独立した sample/QP 面の Pfaffian と行列の準備を並列化した。既定の `calc-m-all` は以前から QP 並列化されており、以下の改善率を Rust の全経路に適用することはできない。
@@ -616,3 +618,70 @@ Rust 変更前 `cf17b0be51e991209875e54b18f86fccb9d078c4`、最終実装 `4ce6a2
 docker run --rm --user root -v "$bench_target:/target" "$bench_image" \
   chown vscode:vscode /target
 ```
+
+<a id="cpu-scaling-l128-issue629"></a>
+
+## CPU：C より 1.1 倍以上高速化（2026-11-03、#629）
+
+上の #586 に続く改善。Hubbard L=128 の **20 SR ステップ最適化**と、**固定パラメータ PhysCal・1 窓・Lanczos なし**を対象に、C と Rust を新たに交互計測した。各条件はウォームアップ 1 回＋本計測 3 回の中央値。Julia は今回計測していない。
+
+**最適化**
+
+| CPU スレッド数 | C | Rust | C/Rust |
+|---:|---:|---:|---:|
+| 8 | 19.565 秒 | 17.660 秒 | 1.108 倍 |
+| 16 | 21.817 秒 | 16.417 秒 | 1.329 倍 |
+
+**PhysCal（Lanczos なし）**
+
+| CPU スレッド数 | C | Rust | C/Rust |
+|---:|---:|---:|---:|
+| 8 | 1.261 秒 | 1.026 秒 | 1.229 倍 |
+| 16 | 1.291 秒 | 0.961 秒 | 1.343 倍 |
+
+4 条件すべてで **C/Rust ≥ 1.1** を満たした。C 列は今回の Rust と同じコホートで得た対照値で、#586 の過去値を再利用していない。比は速度比であり、「実行時間を 10% 削減」とは異なる。8 スレッド最適化の余裕は小さい。周波数固定・ホスト占有はしておらず、3 回の中央値から他の環境や全バックエンドでの性能を保証するものではない。
+
+### 何を変えたか・計測条件
+
+ワーカーの維持、Green 演算の負荷分散、Pfaffian 作業バッファの再利用・既存バッファ内での因子分解、独立 QP 面の逆行列の並列書き込みにより、並列処理の管理・割り当て・コピーを削減した。通常の単一プロセス reducer だけがスレッド安全な参照を提供し、MPI 等の reducer の呼び出し契約は維持する。乱数、各行列の演算順序、符号、ソルバー、数値比較の許容誤差は変更していない。
+
+半充填 Hubbard 鎖 L=128、実数通常軌道、seed 79、8 QP 面、320 サンプル、`NVMCWarmUp=1`、`NVMCInterval=1`。C と Rust で定義と固定パラメータを共通化した。固定パラメータ SHA-256 は `9130219b4af78438bee2f30171833e7a8f86a01ff11e23276af439652230fd90`。
+
+Linux x86_64、Xeon E5-2699 v3、Rust 1.99.0、GCC 13.3.0、MPICH 4.2.0、OpenBLAS 0.3.26。CPU 0..N−1 の物理コアに固定し、SMT の兄弟は使わない。BLAS は 1 スレッド。C OpenMP と Rust 内部並列は N。C・Rust とも同一の永続コンテナ内のプロセス wall time を測り、Docker 起動・exec 起動時間は表から除外した。C は `mpirun -np 1` を含む。
+
+今回も明示的な `MVMC_RS_MEASURE_PF_BACKEND=c-order`、SR `c-order` 経路を対象とした。既定の `calc-m-all` は変更していない。この表は既定経路を含む全経路の性能測定ではない。8 QP 面・8/16 スレッドでは CPU C-order の自動バッチ幅が 2 となり、計測時にバッチ幅を上書きしていない。GPU 等の既定値は維持している。
+
+測定した Rust 実装は `f26458230647f9cf3242a22030ada75f3ba76676`。レポート追加後の PR #633 と実装コードに差はない。C は mVMC 1.3.0 `d73d06bd529d3b2573f38eb5817c4a5f52971006` の変更していない実行ファイル。**1・4 スレッド、Julia、GPU、Lanczos はこの追加測定の対象ではない**。
+
+### 正当性・再現
+
+変更前のハッシュ検証済み Rust 参照に対し、Opt・PhysCal それぞれ 1/4/8/16 スレッドと 16 スレッドの再実行を比較した。SFMT 全状態・消費語数・提案と採否・保存配置は完全一致。約 73 万個ずつの数値項目も既存の絶対・相対 `1e-11` 境界を満たし、観測された最大差は 0。これは浮動小数点の bitwise 比較ではなく、C 全プロセスの RNG 状態を新規に取得した比較でもない。
+
+今回の C/Rust 全反復（ウォームアップ含む）の出力 56 ファイル対でも、エネルギー・モーメント・パラメータ・Green 関数を同じ境界で照合した。Green の整数インデックスは完全一致。最大絶対差は大きいスケールの最適化モーメントで約 `6.87e-9`、全項目での誤差／許容境界の最大比は 0.188。既存の Opt 出力名の差は対応する出力種類を明示的に対応付けた。タイマーと SR 診断値はこの比較に含めない。
+
+ローカル全体テスト 1,645 件、Clippy・整形・ドキュメント検査、CUDA 全ターゲットのコンパイル確認に成功。Linux/macOS の通常・MPI/SIMD を含む CI の最終状態は [PR #633](https://github.com/AtelierArith/mvmc-rs/pull/633) を参照。
+
+[再現コマンド・全反復・ソースと環境・生データ・検証ログ](https://github.com/AtelierArith/mvmc-rs/blob/c7c003db/benchmark/cpu_scaling_l128/results/20261103-issue629/report.md)、[Issue #629](https://github.com/AtelierArith/mvmc-rs/issues/629)。以下は上記レポートの環境準備と C ビルド後に使う計測コマンド。`bench_image`、`bench_c` はレポートに従って設定する。別のビルドやベンチマークとは同時実行しない。
+
+```bash
+git clone https://github.com/AtelierArith/mvmc-rs /tmp/mvmc-629-wiki-repro
+cd /tmp/mvmc-629-wiki-repro
+git checkout --detach c7c003db
+git submodule update --init extern/Julia-mVMC
+bench_target=/tmp/mvmc-629-wiki-target
+CARGO_TARGET_DIR="$bench_target" cargo build --locked --release \
+  -p mvmc-cli -p mvmc-core --bin mvmc --example cpu_scaling_contract_586
+# bench_image=手元でビルドした開発コンテナイメージ
+# bench_c=レポートの build-c-reference.sh で構築した C のディレクトリ
+uv run --no-project python benchmark/cpu_scaling_l128/measure.py \
+  --repo "$PWD" --image "$bench_image" --target-volume mvmc-629-unused-target \
+  --rust-binary "$bench_target/release/mvmc" --c-dir "$bench_c" \
+  --opt-input benchmark/cpu_scaling_l128/inputs/opt \
+  --phys-input benchmark/cpu_scaling_l128/inputs/phys \
+  --threads 8 16 --reps 3 --container-name mvmc-629-wiki-repro \
+  --output /tmp/mvmc-629-wiki-results
+uv run --no-project python benchmark/cpu_scaling_l128/summarize.py /tmp/mvmc-629-wiki-results
+uv run --no-project python benchmark/cpu_scaling_l128/verify_target.py /tmp/mvmc-629-wiki-results
+```
+
+`verify_target.py` は全群の反復数、出力照合、4 条件の C/Rust ≥ 1.1 を検査する。性能条件は実行環境によって未達になることがある。保存済みの `paired.tar.gz` を展開して同じ検査を再現する方法、乱数・全状態比較の実行手順もレポートに記載した。
