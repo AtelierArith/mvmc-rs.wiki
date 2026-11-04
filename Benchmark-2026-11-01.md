@@ -1,10 +1,10 @@
 # CPU・GPU 共通入力：Hubbard L=128 最適化・PhysCal
 
-更新日：2026-11-03。各実装・条件の最新測定値のみを掲載する。全項目を同じコミット・セッションで再測定した表ではない。
+更新日：2026-11-04。各実装・条件の最新測定値のみを掲載する。全項目を同じコミット・セッションで再測定した表ではない。
 
 ## 実行方法
 
-以下は未マージの [CPU 参照更新 #639](https://github.com/AtelierArith/mvmc-rs/pull/639)・[GPU 改善 #637](https://github.com/AtelierArith/mvmc-rs/pull/637) のソースを固定した手順。
+[CPU 参照更新 #639](https://github.com/AtelierArith/mvmc-rs/pull/639)・[GPU 改善 #637](https://github.com/AtelierArith/mvmc-rs/pull/637) はマージ済み。main `cffc3dc5` は両方を含み、ベンチマークスクリプトは GPU 測定時のソース `a08418e2` と同一。CPU 測定時のソース `629629f8` との差分は GPU 経路の更新と Julia 版の記録追加のみ。
 
 Linux、Rust/Cargo、`uv`、Juliaup（`juliaup add 1.13`）、BLAS/LAPACK が必要。CPU は Docker、GPU は NVIDIA ドライバーと CUDA 12 系ライブラリも必要。スクリプトが準備・ビルド・計測・結果表の作成を行う。
 
@@ -12,17 +12,18 @@ Linux、Rust/Cargo、`uv`、Juliaup（`juliaup add 1.13`）、BLAS/LAPACK が必
 git clone https://github.com/AtelierArith/mvmc-rs.git
 cd mvmc-rs
 
+git checkout --detach cffc3dc53ccdc17c432ce8825ccb2c3ae26efbbe
+
 # CPU：C・Julia・Rust、1/4/8/16 物理コア
-# Julia CPU 改善を取り込んだ参照更新 PR #639 のソース
-git checkout --detach 629629f8e504fa111a4b2f3385d63d4d24ad9408
 bash scripts/benchmark_cpu.sh
 
-# GPU：Julia・Rust、NVIDIA GPU 1 台（resident PhysCal の PR #637）
-git checkout --detach a08418e2d59c204e03539a773c2525947baae755
+# GPU：Julia・Rust、NVIDIA GPU 1 台（常駐 PhysCal）
 bash scripts/benchmark_gpu.sh
 ```
 
-CPU コア数は `--threads 8 16`、GPU は `--device 1` で指定できる。CPU/GPU の計測を相互に待たせる必要はない。結果は `target/bench/cpu-<UTC>-<pid>/` または `gpu-<UTC>-<pid>/` に保存され、`report.md` が結果表、`timings.json` が全反復、`metadata.json` がソース・入力・環境の記録。全オプションは [実行手順](https://github.com/AtelierArith/mvmc-rs/blob/a08418e2d59c204e03539a773c2525947baae755/scripts/benchmark/README.md) を参照。
+CPU コア数は `--threads 8 16`、GPU は `--device 1` で指定できる。CPU/GPU の計測を相互に待たせる必要はない。結果は `target/bench/cpu-<UTC>-<pid>/` または `gpu-<UTC>-<pid>/` に保存され、`report.md` が結果表、`timings.json` が全反復、`metadata.json` がソース・入力・環境の記録。全オプションは [実行手順](https://github.com/AtelierArith/mvmc-rs/blob/cffc3dc53ccdc17c432ce8825ccb2c3ae26efbbe/scripts/benchmark/README.md) を参照。
+
+main の Julia 参照は `73140156`。下表の GPU PhysCal は Julia `61103114` で測定した。両者の差分は CPU 並列化（#93）の変更で、main での GPU 再測定はしていない。
 
 ## 共通条件
 
@@ -54,7 +55,7 @@ CPU コア数は `--threads 8 16`、GPU は `--device 1` で指定できる。CP
 
 CPU の C・Rust は起動・終了を含むプロセス時間（C は `mpirun` を含む、Docker 起動は除外）、Julia は起動・初回 JIT を除く公開 API。Rust CPU は明示的な PF/SR `c-order` 経路。GPU は起動・初回コンパイルを除く公開 API、PhysCal のファイル保存は計時外。
 
-CPU は SFMT の単一連鎖、GPU は XORWOW の 320 walker。PhysCal の提案数は CPU 41,088、GPU 81,920。入力が共通でも乱数経路・計算量が異なるため、CPU/GPU の時間比は同一計算量の加速率ではない。Rust GPU PhysCal は PR #637 の明示的な resident API。
+CPU は SFMT の単一連鎖、GPU は XORWOW の 320 walker。PhysCal の提案数は CPU 41,088、GPU 81,920。入力が共通でも乱数経路・計算量が異なるため、CPU/GPU の時間比は同一計算量の加速率ではない。Rust GPU PhysCal は PR #637（マージ済み）の明示的な resident API。
 
 測定機：Linux x86_64、Xeon E5-2699 v3、RTX 3060 12 GiB、Rust 1.99.0。Julia CPU・GPU PhysCal は `+1.13`（実版 1.13.3）、既存 GPU 最適化は 1.13.1。
 
