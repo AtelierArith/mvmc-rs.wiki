@@ -25,7 +25,7 @@
 - **GPU Opt のモデル範囲**：複素数／general／FSZ、RBM、DH、CG、MPI 等の追加対応は未完了。[#572](https://github.com/AtelierArith/mvmc-rs/issues/572)
 - **GPU 常駐 PhysCal の範囲**：実数・通常軌道、Gutzwiller/Jastrow、スピン保存ペア、ホッピングのみのサンプリング、Lanczos なしに限る。`resident-physcal` はアンサンブル平均を出力し、通常 CLI の C 形式ファイルは出力しない。範囲の拡張は [#572](https://github.com/AtelierArith/mvmc-rs/issues/572) で扱う。
 - **GPU 特異 QP セクター**：cofactor 等による回復処理は未実装で、失敗として扱う。[#573](https://github.com/AtelierArith/mvmc-rs/issues/573)
-- **C 順序 GPU ステージ経路**：既存の SFMT／C 順序互換経路の O store・SR の GPU 保持、walker ごとの OS スレッドに代わる有界ワーカー、C 順序 CPU との E2E 受入検証が残る。A100 の主張には A100 での測定が必要。[#640](https://github.com/AtelierArith/mvmc-rs/issues/640)。XORWOW の常駐 Opt・PhysCal は乱数契約が異なるため、これを完了したとは扱わない。
+- **C 順序 GPU ステージ経路**：SFMT／C 順序互換の旧 GPU 経路は保守対象外とした（2026-11-04、[#640](https://github.com/AtelierArith/mvmc-rs/issues/640) は not planned でクローズ）。GPU の開発は常駐 Opt・PhysCal（XORWOW、Julia GPU 契約）で進める。
 - **大規模な旧 multi-chain Opt**：walker ごとに OS スレッドを起動するため、320 walker で OpenBLAS が abort しうる。現在の main での再現確認とホスト側の並列数の制限が残る。GPU 常駐 Opt・PhysCal とは別経路。[#642](https://github.com/AtelierArith/mvmc-rs/issues/642)
 
 ## 今回完了した作業
