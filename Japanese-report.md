@@ -1,6 +1,6 @@
 # mvmc-rs の現状
 
-更新：2026-11-05。対象：main `e517d71b`（PR #688 のマージ後）。CPU の数値・乱数仕様は C mVMC 1.3.0 を正とし、Julia は補助参照とする。C 参照を mVMC 1.4.0 へ移す方針を決定し、移行作業中（[#682](https://github.com/AtelierArith/mvmc-rs/issues/682)）。GPU 常駐 Opt・PhysCal は Julia GPU の数値・乱数契約を参照する。以下は対応する入力・実行経路の範囲を示す。方針の一覧は [docs/PROJECT_DECISIONS.md](https://github.com/AtelierArith/mvmc-rs/blob/main/docs/PROJECT_DECISIONS.md) を参照。
+更新：2026-11-05。対象：main `c71e5fb7`（PR #696 のマージ後）。CPU の数値・乱数仕様は C mVMC 1.4.0 を正とする（[#682](https://github.com/AtelierArith/mvmc-rs/issues/682) で 1.3.0 から移行済み）。GPU 常駐 Opt・PhysCal は Julia GPU の数値・乱数契約を参照する。以下は対応する入力・実行経路の範囲を示す。方針の一覧は [docs/PROJECT_DECISIONS.md](https://github.com/AtelierArith/mvmc-rs/blob/main/docs/PROJECT_DECISIONS.md) を参照。
 
 ## できていること
 
@@ -23,7 +23,7 @@
 - **tenferro 測定 Pfaffian**：複素数・FSZ 入力は、出力前に終了コード 2 で拒否する。
 - **GPU 常駐経路のモデル範囲**：general 軌道／FSZ／`2Sz≠0`／`NExUpdatePath=3` は未対応（マイルストーン 7、spin-flip の移動・演算子が必要）。複素数モードでは RBM、OptTrans、DH2/DH4、局所スピン、SR-CG を拒否する。`NSplitSize>1`・MPI と Lanczos は設計がなく、拒否する。いずれも GPU 確保前に拒否する。[#572](https://github.com/AtelierArith/mvmc-rs/issues/572)
 - **GPU 常駐 PhysCal の出力**：`resident-physcal` はアンサンブル平均を出力し、通常 CLI の C 形式ファイルは出力しない。
-- **C 参照の移行**：mVMC 1.4.0 への移行（[#682](https://github.com/AtelierArith/mvmc-rs/issues/682)）は進行中。参照の固定、フィクスチャ出典の更新、SR-CG 等の契約変更の採用が残る。Julia 側にも同じ移行を提案した（[tmisawa/Julia-mVMC#95](https://github.com/tmisawa/Julia-mVMC/issues/95)）。
+- **C 参照の移行**：mVMC 1.4.0 への移行（[#682](https://github.com/AtelierArith/mvmc-rs/issues/682)）は完了。submodule・引用・フィクスチャ出典を 1.4.0 に更新し、SR-CG（停止条件、DiagScale CG、`RescaleSmat`、fallback）・Jastrow 読み込み・出力書式の新仕様を採用した。GPU の DiagScale 等は [#694](https://github.com/AtelierArith/mvmc-rs/issues/694)、1.3.0・Julia CPU 参照の削除は [#695](https://github.com/AtelierArith/mvmc-rs/issues/695)。Julia 側にも同じ移行を提案した（[tmisawa/Julia-mVMC#95](https://github.com/tmisawa/Julia-mVMC/issues/95)）。
 - **FSZ の任意実行ゲート**：既定のテストには含まれない FSZ の ctest／phase5 ゲートが main で失敗する（prefix-1 の不一致、フィクスチャ欠落）。#679 以前から失敗しており、原因を調査中。[#689](https://github.com/AtelierArith/mvmc-rs/issues/689)
 
 ## 今回完了した作業
