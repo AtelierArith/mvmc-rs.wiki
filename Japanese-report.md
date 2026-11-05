@@ -55,37 +55,27 @@
   - `NExUpdatePath` 0〜3 以外を拒否する（[#681](https://github.com/AtelierArith/mvmc-rs/issues/681)、PR [#685](https://github.com/AtelierArith/mvmc-rs/pull/685)）。
   - ComplexUHF のレコード数不足をエラーにする（[#680](https://github.com/AtelierArith/mvmc-rs/issues/680)、PR [#686](https://github.com/AtelierArith/mvmc-rs/pull/686)）。
   - 複素 FSZ の交換受理に C の rank-two 更新 `UpdateMAllTwo_fsz` を移植した（[#679](https://github.com/AtelierArith/mvmc-rs/issues/679)、PR [#687](https://github.com/AtelierArith/mvmc-rs/pull/687)）。これまでは Julia 由来の再計算だった。PR 内の計測でサンプリングが 2.8 倍速い。
-- **C 参照の 1.4.0 移行の決定**：[#682](https://github.com/AtelierArith/mvmc-rs/issues/682)（進行中）。Julia 側の提案は [tmisawa/Julia-mVMC#95](https://github.com/tmisawa/Julia-mVMC/issues/95)。
+- **C 参照の 1.4.0 移行の決定**：[#682](https://github.com/AtelierArith/mvmc-rs/issues/682)（完了：PR [#691](https://github.com/AtelierArith/mvmc-rs/pull/691)・[#692](https://github.com/AtelierArith/mvmc-rs/pull/692)・[#693](https://github.com/AtelierArith/mvmc-rs/pull/693)・[#696](https://github.com/AtelierArith/mvmc-rs/pull/696)。1.3.0・Julia CPU 参照の削除は [#695](https://github.com/AtelierArith/mvmc-rs/issues/695) で段階的に行う）。Julia 側の提案は [tmisawa/Julia-mVMC#95](https://github.com/tmisawa/Julia-mVMC/issues/95)。
 - **方針の文書化**：PR [#683](https://github.com/AtelierArith/mvmc-rs/pull/683) で [docs/PROJECT_DECISIONS.md](https://github.com/AtelierArith/mvmc-rs/blob/main/docs/PROJECT_DECISIONS.md) にオーナーの決定（C 参照の移行、C の不具合の扱い、GPU の方針など）をまとめた。
 
 ## 性能の現状
 
-**以下の数値は [Benchmark-2026-11-01](Benchmark-2026-11-01) の測定シリーズ（2026-11-01〜04）の値で、それ以降の CPU 高速化（#649）と GPU の機能追加・経路削除を反映していない。#682（C 参照の 1.4.0 移行）の後に再測定する。**
+2026-11-05 に main `c71e5fb7`（C 1.4.0 移行後）で、C 1.4.0・Julia・Rust の全項目を同じセッションで再測定した。全反復・条件・再現手順は [Benchmark-2026-11-05](Benchmark-2026-11-05)。Hubbard L=128、共通の入力・固定パラメータ、ウォームアップ 1 回＋本計測 3 回の中央値（秒）。
 
-全実装・全スレッド数の値、計時範囲、出典は [Benchmark Wiki](Benchmark-2026-11-01) にまとめている。ここでは要点のみ示す。Hubbard L=128、共通の入力・固定パラメータ、ウォームアップ 1 回＋本計測 3 回の中央値。全項目を同じコミット・セッションで再測定した値ではない。
+| 対象 | 1 コア | 4 コア | 8 コア | 16 コア | RTX 3060 |
+|---|---:|---:|---:|---:|---:|
+| 最適化 C 1.4.0 | 92.735 | 29.915 | 19.558 | 21.161 | GPU 版なし |
+| 最適化 Julia | 78.035 | 40.257 | 34.204 | 29.170 | 5.159 |
+| 最適化 Rust | **69.036** | **24.377** | **16.721** | **14.779** | **4.980** |
+| PhysCal C 1.4.0 | 5.785 | 1.925 | 1.266 | 1.290 | GPU 版なし |
+| PhysCal Julia | 4.377 | 2.841 | 2.304 | 2.006 | 0.718 |
+| PhysCal Rust | **3.728** | **1.382** | **0.946** | **0.901** | **0.570** |
 
-CPU の C/Rust は #629 の交互計測。Docker 起動を除外し、プロセス起動・終了（C は `mpirun -np 1`）を含む wall time。物理コアに固定、BLAS は 1 スレッド、Rust は明示的 `c-order` 経路。
-
-| CPU 対象 | スレッド数 | C | Rust | C/Rust |
-|---|---:|---:|---:|---:|
-| 最適化・20 SR ステップ | 8 | 19.565 秒 | 17.660 秒 | 1.108 倍 |
-| 最適化・20 SR ステップ | 16 | 21.817 秒 | 16.417 秒 | 1.329 倍 |
-| PhysCal・1 窓・Lanczos なし | 8 | 1.261 秒 | 1.026 秒 | 1.229 倍 |
-| PhysCal・1 窓・Lanczos なし | 16 | 1.291 秒 | 0.961 秒 | 1.343 倍 |
-
-4 条件すべてで C より 1.1 倍以上高速。明示的 `c-order` 経路・当該ホストの 3 回の中央値についての結果で、既定 `calc-m-all` 全体や他の入力への保証ではない。8 スレッド最適化の余裕は小さく、周波数固定・ホスト占有はしていない。変更前後の 1/4/8/16 スレッドで SFMT 全状態・消費語数・採否判断・保存配置が一致し、C/Rust 出力 56 ファイル対は既存の誤差境界を通過した（最大の誤差／許容境界比 0.188）。[測定条件・全反復・再現手順](https://github.com/AtelierArith/mvmc-rs/blob/c7c003db/benchmark/cpu_scaling_l128/results/20261103-issue629/report.md)
-
-Julia CPU は #93 の並列化後に 1/4/8/16 スレッドを Julia 1.13.3 で再測定した（起動・初回 JIT を除く公開 API）。値は Benchmark Wiki と [Julia 側の測定記録](https://github.com/tmisawa/Julia-mVMC/blob/73140156ce813efb8b528516b4a9b5640247f23b/benchmark/cpu_l128/results/20261103/report.md)を参照。
-
-GPU PhysCal は RTX 3060 で、起動・初回コンパイル・ファイル保存を除く公開 API が Rust 常駐 **0.554 秒**、Julia GPU **0.717 秒**（`+1.13`、1.13.3）。旧単一 SFMT API は 2.488 秒だったが、この経路は #643 で削除した。常駐 API と Julia は 320 XORWOW walker・81,920 提案、旧 API と CPU は単一 SFMT 連鎖・41,088 提案で、乱数経路と計算量が異なる。CPU/GPU 間や旧/常駐 API 間の時間比は同じカーネルの加速率ではない。サンプリング・測定区間の明示的転送は 0 回、呼び出し全体では upload 26 回・download 3 回。初回プロセスの CLI は NVRTC・準備・出力・終了を含めて 8.54 秒。[測定条件・全反復・転送記録](https://github.com/AtelierArith/mvmc-rs/blob/main/benchmark/gpu_physcal_resident/README.md)
-
-GPU 最適化は既存の測定値（Rust 4.8553 秒、Julia 5.1455 秒）のままで、再測定していない。
-
-[CPU 調査と生データ](https://github.com/AtelierArith/mvmc-rs/tree/main/benchmark/cpu_scaling_l128)、[GPU 常駐 PhysCal の生データ](https://github.com/AtelierArith/mvmc-rs/tree/main/benchmark/gpu_physcal_resident)、[旧 GPU PhysCal の調査（履歴）](https://github.com/AtelierArith/mvmc-rs/tree/main/benchmark/gpu_physcal_l128)を参照。tenferro の利用拡大は [#574](https://github.com/AtelierArith/mvmc-rs/issues/574) で追跡する。
+全 10 条件で Rust が最速。CPU では C より 1.17〜1.55 倍、Julia より 1.13〜2.44 倍速い。#649 の CPU 高速化により、前回（[Benchmark-2026-11-01](Benchmark-2026-11-01)）負けていた 1 コア最適化（Julia 77.078 秒に対し Rust 79.786 → 69.036 秒）と 4 コア PhysCal（C 1.909 秒に対し Rust 2.930 → 1.382 秒）も逆転した。CPU の C・Rust は起動・終了を含むプロセス時間、Julia と GPU は初回 JIT・コンパイルを除く公開 API。CPU は SFMT 単一連鎖、GPU は XORWOW 320 walker で計算量が異なるため、CPU/GPU の時間比は同じ計算の加速率ではない。
 
 ## ベンチマークを実行する
 
-main（`cffc3dc5` 以降）のリポジトリのルートで実行する。共通の Hubbard L=128 の最適化と PhysCal（Lanczos なし）を対象とし、GPU PhysCal は常駐 API を計測する。
+main（`c71e5fb7` 以降）のリポジトリのルートで実行する。共通の Hubbard L=128 の最適化と PhysCal（Lanczos なし）を対象とし、GPU PhysCal は常駐 API を計測する。
 
 ```bash
 bash scripts/benchmark_cpu.sh
